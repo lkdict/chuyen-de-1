@@ -1,0 +1,32 @@
+#!/usr/sbin/nft -f
+# Tuong lua may chu (may ao) cho MiniShop - Bai 2.
+# Chi quan ly bang rieng "minishop_host"; KHONG dung "flush ruleset"
+# vi lenh do xoa ca luat ma Docker tao ra.
+#
+# LAB_NET: dai mang Host-only/Internal cua lab (sua cho dung truoc khi ap dung).
+
+define LAB_NET = 192.168.56.0/24
+
+table inet minishop_host
+delete table inet minishop_host
+
+table inet minishop_host {
+    chain input {
+        type filter hook input priority filter; policy drop;
+
+        ct state established,related accept
+        ct state invalid drop
+        iif "lo" accept
+
+        meta l4proto icmp accept
+        meta l4proto ipv6-icmp accept
+
+        # Quan tri: SSH chi tu mang lab, gioi han toc do mo ket noi moi
+        tcp dport 22 ip saddr $LAB_NET ct state new limit rate 10/minute accept
+
+        # Dich vu cong khai (Nginx chay truc tiep tren may, neu co)
+        tcp dport { 80, 443 } accept
+
+        limit rate 5/minute log prefix "minishop-drop: "
+    }
+}

@@ -1,0 +1,6 @@
+# Khong dua bi mat, khoa, ket qua vao ngu canh build (va do do vao image).
+secrets/
+pki/
+*.env
+ketqua_*.txt
+.git

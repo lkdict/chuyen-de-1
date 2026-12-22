@@ -1,0 +1,126 @@
+# MiniShop - ban "container gia co" (Bai 6). Logic ung dung khong doi so voi Bai 5; chi doi cach trien khai:
+#  - Bi mat la TEP trong secrets/ (tao bang 02_tao_bimat.sh), gan vao /run/secrets/ cua DUNG dich vu can no.
+#  - lab.env chi con cau hinh khong bi mat.
+#  - Moi container: nguoi dung khong dac quyen, he thong tep goc chi doc, bo moi capability,
+#    no-new-privileges, gioi han bo nho va so tien trinh, kiem tra suc khoe.
+#  - Bo WAF cua Bai 5 cho lab gon (cach lam khong doi).
+# CHI chay trong may ao lab.
+
+name: minishop
+
+x-giaco: &giaco                       # cau hinh gia co dung chung (YAML anchor)
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  pids_limit: 100
+  restart: unless-stopped
+
+services:
+  web:
+    <<: *giaco
+    image: nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+    # Tien trinh chinh cua Nginx can mo cong 80/443 va doi sang nguoi dung nginx cho tien trinh con.
+    cap_add: [NET_BIND_SERVICE, SETUID, SETGID, CHOWN]
+    mem_limit: 64m
+    tmpfs: [/var/cache/nginx, /var/run, /tmp]
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${WEB_PORT:-80}:80"
+      - "${BIND_ADDR:-0.0.0.0}:${TLS_PORT:-443}:443"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+      - ./pki/out/server:/etc/nginx/pki/server:ro
+      - ./pki/out/partner-ca:/etc/nginx/pki/partner-ca:ro
+    networks: [edge, app]
+    depends_on:
+      api: {condition: service_healthy}
+
+  api:
+    <<: *giaco
+    build: ./api                       # Dockerfile: USER 10001, image goc ghim digest
+    mem_limit: 256m
+    tmpfs: [/tmp]
+    env_file: lab.env
+    environment:
+      DATABASE_URL_FILE: /run/secrets/database_url
+      REDIS_URL_FILE: /run/secrets/redis_url
+      PAYMENT_WEBHOOK_SECRET_FILE: /run/secrets/payment_webhook_secret
+      JWT_PRIVATE_KEY_FILE: /run/secrets/jwt_private.pem
+    secrets: [database_url, redis_url, payment_webhook_secret, jwt_private.pem]
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5000/api/health', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [app, data]
+    depends_on:
+      db: {condition: service_healthy}
+      cache: {condition: service_healthy}
+
+  db:
+    <<: *giaco
+    image: postgres:16.4-alpine@sha256:5660c2cbfea50c7a9127d17dc4e48543eedd3d7a41a595a2dfa572471e37e64c
+    user: "70:70"                      # nguoi dung postgres co san trong image
+    mem_limit: 256m
+    tmpfs: [/tmp, /var/run/postgresql]
+    env_file: lab.env
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/db_password
+    secrets: [db_password]
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "minishop", "-d", "minishop"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+    networks: [data]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+      - dbdata:/var/lib/postgresql/data
+
+  cache:
+    <<: *giaco
+    image: redis:7.4-alpine@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe
+    user: "999:1000"                   # nguoi dung redis co san trong image
+    mem_limit: 64m
+    tmpfs: [/data]
+    command: ["redis-server", "/run/secrets/redis.conf"]   # mat khau trong tep, khong tren dong lenh
+    secrets: [redis.conf]
+    healthcheck:
+      test: ["CMD-SHELL", "REDISCLI_AUTH=\"$$(sed -n 's/^requirepass //p' /run/secrets/redis.conf)\" redis-cli ping | grep -q PONG"]
+      interval: 10s
+      timeout: 5s
+      retries: 3
+    networks: [data]
+
+  tools:
+    build: ./tools
+    profiles: ["tools"]
+    environment:
+      PAYMENT_WEBHOOK_SECRET_FILE: /run/secrets/payment_webhook_secret   # tools dong vai cong thanh toan
+    secrets: [payment_webhook_secret]
+    volumes:
+      - ./pki:/pki
+    networks: [internet]
+    extra_hosts:
+      - "vm:host-gateway"
+
+secrets:
+  database_url:            {file: ./secrets/database_url}
+  redis_url:               {file: ./secrets/redis_url}
+  payment_webhook_secret:  {file: ./secrets/payment_webhook_secret}
+  db_password:             {file: ./secrets/db_password}
+  redis.conf:              {file: ./secrets/redis.conf}
+  jwt_private.pem:         {file: ./pki/out/jwt/jwt_private.pem}
+
+volumes:
+  dbdata: {}
+
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  internet: {}

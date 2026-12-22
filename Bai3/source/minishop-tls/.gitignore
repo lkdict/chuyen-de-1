@@ -1,0 +1,6 @@
+# Khoa rieng va chung thu sinh ra khi chay lab: khong dua len Git
+pki/out/
+acme/.lego/
+acme/webroot/
+acme/pebble.minica.pem
+ketqua_*.txt

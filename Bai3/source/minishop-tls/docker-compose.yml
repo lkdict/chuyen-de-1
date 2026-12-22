@@ -1,0 +1,84 @@
+# MiniShop - ban "TLS" (Bai 3).
+# Thay doi so voi Bai 2:
+#  - web cong bo 80 (chuyen huong + thu thach ACME) va 443 (HTTPS, mTLS cho doi tac).
+#  - Chung thu va khoa nam o ./pki/out (tao bang 02_tao_pki.sh), gan chi doc vao Nginx.
+#  - Profile "acme": may chu ACME thu nghiem Pebble + client lego de cap chung thu tu dong.
+# CHI chay trong may ao lab.
+
+name: minishop
+
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${WEB_PORT:-80}:80"
+      - "${BIND_ADDR:-0.0.0.0}:${TLS_PORT:-443}:443"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+      - ./pki/out:/etc/nginx/pki:ro
+      - ./acme/webroot:/var/www/acme:ro
+    networks:
+      edge:
+        aliases: [shop.minishop.lab]       # de Pebble kiem tra thu thach HTTP-01
+      app: {}
+    depends_on: [api]
+
+  api:
+    build: ./api
+    env_file: lab.env
+    networks: [app, data]
+    depends_on: [db, cache]
+
+  db:
+    image: postgres:16.4-alpine
+    env_file: lab.env
+    networks: [data]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  cache:
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    env_file: lab.env
+    networks: [data]
+
+  # --- ACME (chi bat khi can): Pebble la CA thu nghiem, KHONG dung cho moi truong that ---
+  pebble:
+    image: ghcr.io/letsencrypt/pebble:latest
+    profiles: ["acme"]
+    command: ["-config", "/config/pebble-config.json"]
+    environment:
+      PEBBLE_VA_NOSLEEP: "1"
+      PEBBLE_WFE_NONCEREJECT: "0"
+    volumes:
+      - ./acme/pebble-config.json:/config/pebble-config.json:ro
+    networks: [edge]
+
+  lego:
+    image: goacme/lego:v5.10.3
+    profiles: ["acme"]
+    environment:
+      LEGO_CA_CERTIFICATES: /acme/pebble.minica.pem   # tin chung thu HTTPS cua Pebble
+    volumes:
+      - ./acme:/acme
+      - ./acme/webroot:/var/www/acme
+    working_dir: /acme
+    networks: [edge]
+
+  tools:
+    build: ./tools
+    profiles: ["tools"]
+    volumes:
+      - ./pki:/pki
+    networks: [internet]
+    extra_hosts:
+      - "vm:host-gateway"
+
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  internet: {}

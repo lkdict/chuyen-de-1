@@ -1,0 +1,15 @@
+<!doctype html>
+<html lang="vi">
+<head><meta charset="utf-8"><title>MiniShop</title></head>
+<body>
+  <h1>MiniShop - cửa hàng phụ kiện công nghệ</h1>
+  <p>Bản dựng cho lab Bài 1 (dữ liệu giả định).</p>
+  <ul id="products"></ul>
+  <script>
+    fetch('/api/products').then(r => r.json()).then(items => {
+      document.getElementById('products').innerHTML =
+        items.map(p => `<li>${p.name} - ${p.price.toLocaleString('vi-VN')} đ</li>`).join('');
+    });
+  </script>
+</body>
+</html>

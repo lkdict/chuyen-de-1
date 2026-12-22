@@ -1,0 +1,18 @@
+# Ket qua khao sat cua tung nguoi hoc (khong dua len kho chung)
+ketqua_*.txt
+# PDF giao trinh/lab khong dua len GitHub (mac dinh)
+*.pdf
+# Python / editor / OS
+__pycache__/
+*.pyc
+.venv/
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+# May ao / file lon
+*.vdi
+*.vmdk
+*.vhdx
+*.ova
+*.iso

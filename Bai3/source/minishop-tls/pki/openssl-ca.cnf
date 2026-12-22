@@ -1,0 +1,30 @@
+# Cau hinh "openssl ca" cho CA cap chung thu doi tac (mTLS) cua MiniShop - Bai 3.
+# Dung de cap, theo doi va THU HOI chung thu client; sinh CRL cho Nginx.
+[ ca ]
+default_ca = partner_ca
+
+[ partner_ca ]
+dir              = /pki/out/partner-ca
+database         = $dir/index.txt
+new_certs_dir    = $dir/issued
+serial           = $dir/serial
+crlnumber        = $dir/crlnumber
+certificate      = $dir/partner-ca.pem
+private_key      = $dir/partner-ca.key
+default_md       = sha256
+default_days     = 90
+default_crl_days = 7
+policy           = policy_any
+copy_extensions  = none
+unique_subject   = no
+
+[ policy_any ]
+organizationName = supplied
+commonName       = supplied
+
+[ client_ext ]
+basicConstraints       = critical, CA:false
+keyUsage               = critical, digitalSignature
+extendedKeyUsage       = clientAuth
+subjectKeyIdentifier   = hash
+authorityKeyIdentifier = keyid

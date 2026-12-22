@@ -1,0 +1,6 @@
+{
+  "_comment": "Cau hinh app mobile MiniShop, dong goi kem file APK. Gia tri minh hoa cho lab.",
+  "api_base_url": "http://minishop.lab/api",
+  "partner_api_key": "demo-partner-key-2026",
+  "payment_public_key": "demo_pay_pk_0000000000000000"
+}

@@ -1,0 +1,65 @@
+# MiniShop - ban "bien da gia co" (Bai 2).
+# Thay doi so voi Bai 1:
+#  - Chi web cong bo cong 80 ra ngoai; API, DB, cache khong cong bo cong nao.
+#  - Ba mang tach rieng: edge (ra ngoai), app (web<->api), data (api<->db, cache).
+#    app va data la mang internal: khong co duong ra Internet.
+#  - Redis co mat khau; API tat che do go loi.
+#  - Adminer chi chay khi can (profile admin), chi nghe tren 127.0.0.1 cua may ao,
+#    truy cap qua duong ham SSH.
+# CHI chay trong may ao lab.
+
+name: minishop
+
+services:
+  web:
+    image: nginx:1.27-alpine
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${WEB_PORT:-80}:80"     # loi vao duy nhat
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+    networks: [edge, app]
+    depends_on: [api]
+
+  api:
+    build: ./api
+    env_file: lab.env
+    networks: [app, data]                             # khong cong bo cong
+    depends_on: [db, cache]
+
+  db:
+    image: postgres:16.4-alpine
+    env_file: lab.env
+    networks: [data]
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  cache:
+    image: redis:7.4-alpine
+    command: ["sh", "-c", "exec redis-server --requirepass \"$$REDIS_PASSWORD\""]
+    env_file: lab.env
+    networks: [data]
+
+  adminer:
+    image: adminer:4.8.1
+    profiles: ["admin"]                               # chi bat khi can quan tri
+    ports:
+      - "127.0.0.1:${ADMINER_PORT:-8080}:8080"                       # chi may ao thay; vao qua SSH -L
+    networks: [mgmt, data]
+    depends_on: [db]
+
+  tools:
+    build: ./tools
+    profiles: ["tools"]
+    networks: [internet]
+    extra_hosts:
+      - "vm:host-gateway"
+
+networks:
+  edge: {}
+  app:
+    internal: true
+  data:
+    internal: true
+  mgmt: {}
+  internet: {}

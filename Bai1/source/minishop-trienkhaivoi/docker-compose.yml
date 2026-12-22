@@ -1,0 +1,56 @@
+# MiniShop - ban "trien khai voi" (Bai 1).
+# CO Y CHUA LOI CAU HINH de nguoi hoc khao sat. CHI chay trong may ao lab
+# (card Host-only/Internal). KHONG chay tren may chu that hay mang cong cong.
+#
+# BIND_ADDR: dia chi cong bo cong. Mac dinh 0.0.0.0 (mo mo phong "ra Internet"
+# trong mang lab). Dat BIND_ADDR=127.0.0.1 neu chi muon thu tren chinh may ao.
+
+name: minishop
+
+services:
+  web:            # Nginx: phuc vu cua hang web + chuyen /api toi backend
+    image: nginx:1.27-alpine
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${WEB_PORT:-80}:80"
+    volumes:
+      - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./web/html:/usr/share/nginx/html:ro
+    depends_on: [api]
+
+  api:            # REST API dung chung cho web, app mobile va doi tac giao van
+    build: ./api
+    env_file: lab.env
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${API_PORT:-5000}:5000"   # LOI: API mo truc tiep, khong qua proxy
+    depends_on: [db, cache]
+
+  db:             # Co so du lieu don hang, khach hang
+    image: postgres:16.4-alpine
+    env_file: lab.env
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${DB_PORT:-5432}:5432"    # LOI: DB mo ra ngoai
+    volumes:
+      - ./db/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
+
+  cache:          # Gio hang (Bai 1 chua co phien dang nhap)
+    image: redis:7.4-alpine
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${CACHE_PORT:-6379}:6379" # LOI: Redis khong mat khau, mo ra ngoai
+
+  adminer:        # Cong cu quan tri DB "de tam" luc trien khai
+    image: adminer:4.8.1
+    ports:
+      - "${BIND_ADDR:-0.0.0.0}:${ADMINER_PORT:-8080}:8080" # LOI: trang quan tri DB mo ra ngoai
+    depends_on: [db]
+
+  # May "ke tan cong tu Internet": nam o mang rieng, chi thay cac cong da cong bo
+  # tren may ao (ten "vm" tro toi may chu Docker). Chay bang: docker compose run --rm tools
+  tools:
+    build: ./tools
+    profiles: ["tools"]
+    networks: [internet]
+    extra_hosts:
+      - "vm:host-gateway"
+
+networks:
+  internet: {}
