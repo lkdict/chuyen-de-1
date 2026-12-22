@@ -13,7 +13,7 @@ Bai3/source/minishop-tls/           # MiniShop bản "TLS" – CA nội bộ, HT
 Bai4/source/minishop-api/           # MiniShop bản "API" – JWT, phân quyền (OWASP API Top 10), webhook HMAC
 Bai5/source/minishop-waf/           # MiniShop bản "WAF" – ModSecurity + OWASP CRS, giới hạn tần suất, khóa tài khoản
 Bai6/source/minishop-container/     # MiniShop bản "container gia cố" – bí mật dạng tệp, non-root, chỉ đọc, quét image
-Bai7/source/ ...                      # (các bài sau)
+Bai7/source/minishop-giamsat/       # MiniShop bản "giám sát" – nhật ký an ninh, phát hiện, ứng phó sự cố, kiểm định ASVS
 ```
 
 Giáo trình và đề bài (PDF) do người hướng dẫn phát qua kênh của lớp, không lưu trong kho này.
