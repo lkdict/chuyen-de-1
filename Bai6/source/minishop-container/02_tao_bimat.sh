@@ -13,7 +13,10 @@ tao() {                      # tao <ten_tep> <noi_dung>  (chi tao neu chua co)
   [ -d "secrets/$1" ] && rmdir "secrets/$1"   # Docker tao thu muc rong neu gan tep chua ton tai
   if [ -f "secrets/$1" ]; then echo "  giu nguyen secrets/$1"; return; fi
   printf '%s\n' "$2" > "secrets/$1"
-  chmod 644 "secrets/$1"     # container chay bang nguoi dung khac (uid 10001, 70, 999) can doc duoc
+  # 644 la THOA HIEP CUA LAB, khong phai chuan: Compose (khong Swarm) gan tep bang bind mount, giu nguyen
+  # chu so huu/quyen cua tep tren may ao, ma container chay bang uid khac (10001, 70, 999). Chi chap nhan
+  # vi thu muc cha secrets/ la 700 va may ao chi co nguoi hoc. Tren may that: chown dung uid dich vu, quyen 0400.
+  chmod 644 "secrets/$1"
   echo "  da tao secrets/$1"
 }
 

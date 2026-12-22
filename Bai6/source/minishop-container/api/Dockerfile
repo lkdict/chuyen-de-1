@@ -8,12 +8,14 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_DISABLE_PIP_VERSION_CHECK=1
 
 WORKDIR /app
-COPY requirements.txt .
+COPY --chmod=644 requirements.txt .
 RUN pip install -r requirements.txt
 
 # Nguoi dung khong dac quyen, khong co shell dang nhap, khong so huu ma nguon.
 RUN useradd --system --uid 10001 --no-create-home --shell /usr/sbin/nologin app
-COPY common.py app.py ./
+# --chmod: khong phu thuoc quyen tep tren may build (vd. repo tren o Windows qua WSL hien 777).
+# Ma nguon thuoc root, 644: uid 10001 doc duoc, khong sua duoc - ke ca khi he thong tep goc ghi duoc.
+COPY --chmod=644 common.py app.py ./
 
 USER 10001
 EXPOSE 5000

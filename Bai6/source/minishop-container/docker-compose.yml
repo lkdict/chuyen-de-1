@@ -1,8 +1,11 @@
 # MiniShop - ban "container gia co" (Bai 6). Logic ung dung khong doi so voi Bai 5; chi doi cach trien khai:
 #  - Bi mat la TEP trong secrets/ (tao bang 02_tao_bimat.sh), gan vao /run/secrets/ cua DUNG dich vu can no.
 #  - lab.env chi con cau hinh khong bi mat.
-#  - Moi container: nguoi dung khong dac quyen, he thong tep goc chi doc, bo moi capability,
-#    no-new-privileges, gioi han bo nho va so tien trinh, kiem tra suc khoe.
+#  - Bon container dich vu (web, api, db, cache): he thong tep goc chi doc, bo moi capability (web giu 4),
+#    no-new-privileges, gioi han bo nho va so tien trinh; api/db/cache chay khong phai root va co healthcheck
+#    (web: tien trinh chinh Nginx van la root de mo cong 80/443, khong khai bao healthcheck).
+#  - Tach quyen PKI: dich vu "pki" (chi chay khi tao PKI) moi thay khoa rieng CA; "tools" (kiem thu)
+#    chi duoc gan Root CA va mot cap chung thu client; web chi nhan chung thu + CRL cua CA doi tac.
 #  - Bo WAF cua Bai 5 cho lab gon (cach lam khong doi).
 # CHI chay trong may ao lab.
 
@@ -30,7 +33,9 @@ services:
       - ./web/nginx.conf:/etc/nginx/conf.d/default.conf:ro
       - ./web/html:/usr/share/nginx/html:ro
       - ./pki/out/server:/etc/nginx/pki/server:ro
-      - ./pki/out/partner-ca:/etc/nginx/pki/partner-ca:ro
+      # Chi chung thu CA doi tac va CRL de xac minh client - KHONG gan ca thu muc (co partner-ca.key).
+      - ./pki/out/partner-ca/partner-ca.pem:/etc/nginx/pki/partner-ca/partner-ca.pem:ro
+      - ./pki/out/partner-ca/partner-ca.crl:/etc/nginx/pki/partner-ca/partner-ca.crl:ro
     networks: [edge, app]
     depends_on:
       api: {condition: service_healthy}
@@ -94,14 +99,34 @@ services:
       retries: 3
     networks: [data]
 
+  # Kho ky (khoa rieng Root CA, Partner CA, CSDL cua CA) chi gan cho dich vu nay, chi chay khi tao PKI,
+  # khong co mang. Kiem thu khong dung dich vu nay.
+  pki:
+    image: minishop-tools
+    build: ./tools
+    profiles: ["pki"]
+    network_mode: none
+    volumes:
+      - ./pki:/pki
+
+  # May kiem thu (dong vai khach hang, doi tac, cong thanh toan): chi nhan dung tep can cho K10.
   tools:
+    image: minishop-tools
     build: ./tools
     profiles: ["tools"]
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 100
+    mem_limit: 128m
+    tmpfs: [/tmp]
     environment:
       PAYMENT_WEBHOOK_SECRET_FILE: /run/secrets/payment_webhook_secret   # tools dong vai cong thanh toan
     secrets: [payment_webhook_secret]
     volumes:
-      - ./pki:/pki
+      - ./pki/out/root-ca.pem:/pki/out/root-ca.pem:ro
+      - ./pki/out/clients/giaohangnhanh.pem:/pki/out/clients/giaohangnhanh.pem:ro
+      - ./pki/out/clients/giaohangnhanh.key:/pki/out/clients/giaohangnhanh.key:ro
     networks: [internet]
     extra_hosts:
       - "vm:host-gateway"
