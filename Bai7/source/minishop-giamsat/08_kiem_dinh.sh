@@ -28,40 +28,66 @@ lam_sach() { docker restart "$(C web)" >/dev/null 2>&1; sleep 2; redis DEL login
 
 main() {
 echo "Doi tuong kiem dinh: MiniShop Bai 7, tep trien khai $F, luc $(date -u +%FT%TZ)"
-echo "Phien ban nguon: $(git rev-parse --short HEAD 2>/dev/null || echo 'ban nguon cuc bo (khong phai repo git / chua co moc phat hanh)')"
+if git rev-parse --short HEAD >/dev/null 2>&1; then
+  echo "Phien ban nguon: commit $(git rev-parse --short HEAD); tep thay doi chua commit trong thu muc nay: $(git status --porcelain -- . 2>/dev/null | wc -l)"
+else echo "Phien ban nguon: ban nguon cuc bo (khong phai repo git / chua co moc phat hanh)"; fi
 for i in api giamsat; do echo "Image $i: $(docker image inspect -f '{{.Id}}' minishop-$i 2>/dev/null | cut -c1-19 || echo khong-co)"; done
 echo "Nginx: $(docker exec "$(C web)" nginx -v 2>&1)"
 lam_sach
 
-# V3 - header an ninh tren nhieu loai phan hoi (thanh cong, loi, do Nginx hoac API tra)
+# V3 - header an ninh tren nhieu loai phan hoi, ca HAI ten mien trong chung thu (shop.* cho web, api.* cho app).
+# Moi mau ghi: ten mau : ma HTTP : nguon (nginx = trang loi Nginx, ungdung = trang loi Flask, json = API, tinh = trang tinh).
 o=$(tools '
-n=0; m=0; t=0
-chk() { h=$(c -o /dev/null -D - "$@" | tr -d "\r" | tr "A-Z" "a-z"); t=$((t+1))
+n=0; m=0; t=0; ds=""
+chk() { k=$1; shift
+  r=$(c -o /tmp/b -D - -w "MA=%{http_code}" "$@" | tr -d "\r"); ma=${r##*MA=}
+  if grep -q "<center>nginx" /tmp/b 2>/dev/null; then ng=nginx                   # trang loi cua Nginx
+  elif grep -q "<title>[0-9][0-9][0-9] " /tmp/b 2>/dev/null; then ng=ungdung      # trang loi cua Flask/Werkzeug
+  elif head -c1 /tmp/b 2>/dev/null | grep -q "[{[]"; then ng=json; else ng=tinh; fi
+  t=$((t+1)); ds="$ds $k:$ma:$ng"
+  h=$(printf "%s\n" "$r" | tr "A-Z" "a-z")
   a=$(printf "%s\n" "$h" | sed -n "s/^strict-transport-security: max-age=\([0-9]*\).*/\1/p")
   [ -n "$a" ] && [ "$a" -ge 31536000 ] && n=$((n+1))
   printf "%s\n" "$h" | grep -q "^x-content-type-options: nosniff" && m=$((m+1)); }
-chk $U/; chk $U/api/products; chk $U/khong-ton-tai; chk $U/api/orders/999; chk $U/backup/a.sql
-chk $U/api/debug/config; chk -X POST -H "Content-Type: application/json" -d "{}" $U/api/auth/login
-echo "$n/$t $m/$t"')
-set -- $o
-row 3.4.1 "7/7" "${1:-LOI}" "HSTS max-age >= 1 nam tren moi phan hoi mau" "7 phan hoi HTTPS: 200 trang/API, 404 Nginx/API, 401; 1 ten mien"
-row 3.4.4 "7/7" "${2:-LOI}" "X-Content-Type-Options: nosniff" "cung 7 phan hoi"
+for H in shop.minishop.lab api.minishop.lab; do U=https://$H; ds="$ds ${H%%.*}"
+  chk trang $U/; chk sp $U/api/products; chk tinh404 $U/khong-ton-tai; chk don $U/api/orders/999
+  chk backup $U/backup/a.sql; chk debug $U/api/debug/config; chk dn -X POST -H "Content-Type: application/json" -d "{}" $U/api/auth/login
+done
+echo "$n/$t $m/$t"; echo "MAU=$ds"')
+set -- $(printf '%s\n' "$o" | sed -n 1p)
+MAU=$(printf '%s\n' "$o" | sed -n 's/^MAU= //p')
+MAU_KV="shop trang:200:tinh sp:200:json tinh404:404:nginx don:401:ungdung backup:404:nginx debug:404:nginx dn:401:ungdung api trang:200:tinh sp:200:json tinh404:404:nginx don:401:ungdung backup:404:nginx debug:404:nginx dn:401:ungdung"
+row 3.4.0 "dung-mau" "$([ -z "$MAU" ] && echo LOI || { [ "$MAU" = "$MAU_KV" ] && echo dung-mau || echo "khac-mau"; })" "Tap mau nhan duoc dung ma HTTP + nguon du kien" "${MAU:-khong nhan duoc phan hoi}"
+row 3.4.1 "14/14" "${1:-LOI}" "HSTS max-age >= 1 nam tren moi phan hoi mau" "7 mau x 2 ten mien (shop., api.) - xem dong 3.4.0"
+row 3.4.4 "14/14" "${2:-LOI}" "X-Content-Type-Options: nosniff" "cung 14 phan hoi"
 
-# V12 - TLS: moi phien ban giao thuc (client cho phep ca ban cu de do ma CHINH MAY CHU tu choi), bo ma TLS 1.2
+# V12 - TLS. Phan loai ket qua bat tay nhu 03_kiemthu.sh cua Bai 3 - KHONG gop moi loi thanh "khong":
+#  chap-nhan | tu-choi (may chu gui TLS alert) | khong-tls | loi-may-khach (client khong ho tro) | khong-ro
 o=$(tools '
-for v in tls1 tls1_1 tls1_2 tls1_3; do
-  if echo | openssl s_client -connect vm:443 -servername $H -$v -cipher "DEFAULT:@SECLEVEL=0" >/dev/null 2>&1
-  then printf "co,"; else printf "khong,"; fi; done
+tls() { openssl s_client -connect vm:443 -servername $H "$@" -brief </dev/null 2>&1; }
+kt() { o=$(tls "$@"); case "$o" in
+  *"Protocol version"*) echo chap-nhan ;;
+  *"alert"*) echo tu-choi ;;
+  *errno=111*|*"Connection refused"*|*"Connection timed out"*|*"No route"*|*"wrong version number"*) echo khong-tls ;;
+  *"no cipher"*|*"No cipher"*|*"no protocols available"*|*"unknown option"*|*"bad flag"*) echo loi-may-khach ;;
+  *) echo khong-ro ;; esac; }
+for v in tls1 tls1_1 tls1_2 tls1_3; do printf "%s," "$(kt -$v -cipher "DEFAULT:@SECLEVEL=0")"; done
 echo; c -o /dev/null -w "%{http_code} %{redirect_url}\n" http://$H/ --connect-to $H:80:vm:80
-nmap --unprivileged -sT -Pn -p 443 --script ssl-enum-ciphers vm 2>/dev/null | sed -n "s/^|  *\(TLS_[A-Z0-9_]*\) .*/\1/p" | sort -u')
+nmap --version 2>/dev/null | sed -n "1s/^Nmap version \([^ ]*\).*/NMAP=\1/p"
+nmap --unprivileged -sT -Pn -p 443 --script ssl-enum-ciphers vm 2>/dev/null |
+  awk "/^\|   (SSLv3|TLSv1\.[0-3]):/ {v=\$2; sub(\":\",\"\",v)} /^\|  +TLS_/ {print \"BM \" v \" \" \$2}"')
 v=$(printf '%s\n' "$o" | sed -n 1p); r=$(printf '%s\n' "$o" | sed -n 2p)
-row 12.1.1 "khong,khong,co,co," "${v:-LOI}" "TLS 1.0/1.1 bi tu choi; 1.2/1.3 duoc chap nhan" "cong 443 (cong TLS duy nhat cong bo); SSLv3 khong thu (client khong ho tro)"
-bm=$(printf '%s\n' "$o" | sed -n '3,$p' | grep TLS_ || true)
-if [ -z "$bm" ]; then v=LOI; else
-  xau=$(printf '%s\n' "$bm" | grep -v '^TLS_AKE\|^TLS_AES\|^TLS_CHACHA20' | grep -vc 'ECDHE_.*\(GCM\|CHACHA20_POLY1305\)')
-  v="$(printf '%s\n' "$bm" | wc -l) bo ma/$xau khong AEAD-ECDHE"; v2=$xau; fi
-row 12.1.2 "0" "${v2:-LOI}" "Moi bo ma duoc chap nhan deu ECDHE + AEAD" "nmap ssl-enum-ciphers cong 443: ${v:-?}"
-row 12.2.1 "301 https://shop.minishop.lab/" "${r:-LOI}" "HTTP chuyen sang HTTPS" "cong 80, duong dan /"
+case "$v" in *khong-tls*|*loi-may-khach*|*khong-ro*|"") v="LOI:${v:-khong-chay}" ;; esac
+row 12.1.1 "tu-choi,tu-choi,chap-nhan,chap-nhan," "$v" "TLS 1.0/1.1 bi MAY CHU tu choi (TLS alert); 1.2/1.3 duoc chap nhan" "cong 443, ten shop.; client OpenSSL cho phep ban cu (SECLEVEL=0); SSLv3 khong thu"
+nv=$(printf '%s\n' "$o" | sed -n 's/^NMAP=//p')
+bm=$(printf '%s\n' "$o" | sed -n 's/^BM //p')
+if [ -z "$bm" ]; then v2=LOI; v=""; else
+  n12=$(printf '%s\n' "$bm" | grep -c '^TLSv1\.2 ' || true); n13=$(printf '%s\n' "$bm" | grep -c '^TLSv1\.3 ' || true)
+  x12=$(printf '%s\n' "$bm" | grep '^TLSv1\.2 ' | grep -vc 'ECDHE_.*\(GCM\|CHACHA20_POLY1305\)' || true)
+  kh=$(printf '%s\n' "$bm" | grep -vc '^TLSv1\.[23] ' || true)
+  v2="$x12/$kh"; v="TLS1.2: $n12 bo ma, TLS1.3: $n13 bo ma"; fi
+row 12.1.2 "0/0" "$v2" "TLS1.2: moi bo ma ECDHE + AEAD / khong co bo ma o phien ban khac" "nmap ${nv:-?} ssl-enum-ciphers cong 443: ${v:-?}. Bo ma TLS1.3 luon AEAD, trao doi khoa (nhom) khong nam trong ten bo ma - khong danh gia o day"
+row 12.2.1 "301 https://shop.minishop.lab/" "${r:-LOI}" "HTTP chuyen sang HTTPS" "cong 80, duong dan /, ten shop."
 
 # V8 - phan quyen chuc nang / doi tuong / thuoc tinh voi tung vai tro
 o=$(tools '
@@ -103,30 +129,71 @@ row 6.3.1 "401,401,401,401,401,429,429" "${o:-LOI}" "5 lan sai -> khoa tam; mat 
 lam_sach
 
 # V2 - chong goi qua muc (anti-automation) cho API cong khai
-o=$(tools 'n=0; for i in $(seq 60); do [ "$(code $U/api/products)" = 429 ] && n=$((n+1)); done; echo $n')
-row 2.4.1 "co-429" "$([ -n "$o" ] && { [ "$o" -gt 0 ] && echo co-429 || echo khong-429; } || echo LOI)" "60 yeu cau lien tiep bi gioi han" "GET /api/products, 1 IP: $o/60 bi 429"
+# Gui SONG SONG (30 luong) de vuot 10r/s + burst 20 bat ke toc do may; gui tuan tu co the cham hon 10r/s
+# (moi lan mot bat tay TLS) nen khong bao gio cham nguong -> ket qua phu thuoc may, khong lap lai duoc.
+o=$(tools 'c -o /dev/null -w "%{http_code}\n" --parallel --parallel-max 30 "$U/api/products?n=[1-60]" | grep -c "^429$" || true')
+row 2.4.1 "co-429" "$([ -n "$o" ] && { [ "$o" -gt 0 ] && echo co-429 || echo khong-429; } || echo LOI)" "60 yeu cau song song (30 luong) bi gioi han" "GET /api/products, 1 IP: $o/60 bi 429"
 lam_sach
 
 # V13 - che do go loi, loi khong lo stack trace; bi mat khong nam trong image / ma nguon
 dbg=$(docker exec "$(C api)" python -c "import app; print(app.app.debug)" 2>/dev/null | tail -1)
-o=$(tools 'b=$(c -X POST -H "Content-Type: application/json" -d "{khong-phai-json" $U/api/cart/x; c $U/api/orders/abc; c $U/console)
-  printf "%s" "$b" | grep -ci "traceback\|werkzeug\|File \"/"')
-row 13.4.2 "False/0" "${dbg:-LOI}/${o:-LOI}" "Flask debug tat / 0 dau vet stack trace trong 3 phan hoi loi" "JSON hong, route sai, /console"
-PAT=$(mktemp); chmod 600 "$PAT"
-{ cat secrets/db_password secrets/payment_webhook_secret 2>/dev/null; echo
-  sed -n 's/^requirepass //p' secrets/redis.conf 2>/dev/null
-  sed -n 3p pki/out/jwt/jwt_private.pem 2>/dev/null; } | grep -v '^$' > "$PAT"
+# Moi phan hoi phai THUC SU nhan duoc va do UNG DUNG tra (khong phai trang loi Nginx, khong rong):
+# khong thay traceback trong phan hoi rong thi khong chung minh duoc gi.
+o=$(tools ': > /tmp/dem
+chk() { r=$(c -o /tmp/b -w "%{http_code}" "$@"); s=$(wc -c < /tmp/b 2>/dev/null || echo 0)
+  if [ "${s:-0}" -eq 0 ]; then ng=rong; elif grep -q "<center>nginx" /tmp/b; then ng=nginx; else ng=ungdung; fi
+  printf "%s-%s," "${r:-000}" "$ng"; grep -ci "traceback\|werkzeug\|File \"/" /tmp/b >> /tmp/dem || true; }
+chk -X POST -H "Content-Type: application/json" -d "{khong-phai-json" $U/api/cart/x; chk $U/api/orders/abc; chk $U/api/console
+echo; awk "{s+=\$1} END {print s+0}" /tmp/dem')
+mau=$(printf '%s\n' "$o" | sed -n 1p); dem=$(printf '%s\n' "$o" | sed -n 2p)
+row 13.4.2 "False/0/400-ungdung,404-ungdung,404-ungdung," "${dbg:-LOI}/${dem:-LOI}/${mau:-LOI}" "Flask debug tat / 0 dau vet stack trace / 3 phan hoi loi do ung dung tra" "cau hinh app.debug; JSON hong, route sai kieu, /api/console (duong dan trinh go loi Werkzeug)"
+PAT=$(mktemp); chmod 600 "$PAT"; TMPK=$(mktemp)
+# Bon mau BAT BUOC, lay rieng tung nguon: doc duoc, khong rong, dung dang du kien (mot dong, khong khoang trang).
+# Thieu bat ky mau nao -> LOI (khong danh gia tiep tren so mau it hon pham vi da cong bo).
+mau_loi=""
+lay_mau() { # $1 = ten mau, stdin = gia tri
+  local v; v=$(head -c 4096 | tr -d '\r\n')
+  if [ -z "$v" ]; then mau_loi="$mau_loi,$1-rong-hoac-khong-doc-duoc"
+  elif printf '%s' "$v" | grep -q '[[:space:]]'; then mau_loi="$mau_loi,$1-sai-dang"
+  else printf '%s\n' "$v" >> "$PAT"; fi; }
+lay_mau mk-csdl   < <(cat secrets/db_password 2>/dev/null)
+lay_mau webhook   < <(cat secrets/payment_webhook_secret 2>/dev/null)
+lay_mau mk-redis  < <(sed -n 's/^requirepass //p' secrets/redis.conf 2>/dev/null)
+lay_mau dong-jwt  < <(sed -n 3p pki/out/jwt/jwt_private.pem 2>/dev/null)
 np=$(wc -l < "$PAT")
-if [ "$np" -lt 3 ]; then v=LOI; else
-  a=0; for i in api giamsat; do
-    k=$(docker run --rm -i --network none --entrypoint sh minishop-$i -c \
-        'cat > /tmp/p; grep -rIlF -f /tmp/p / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev 2>/dev/null | grep -vc "^/tmp/p$"' < "$PAT")
-    a=$((a + ${k:-0}))
-    docker image inspect minishop-$i | grep -qF -f "$PAT" && a=$((a + 1)); done
-  s=$(grep -rIlF -f "$PAT" . --exclude-dir=secrets --exclude-dir=out --exclude-dir=bang_chung --exclude="ketqua_*" 2>/dev/null | wc -l)
-  v="$a/$s"; fi
+# Moi nguon thu thap co ma thoat RIENG cua cong cu lay du lieu (docker) va cong cu phan tich (grep -F):
+# grep 0 = tim thay, 1 = khong thay, >1 = loi. Lay du lieu loi -> LOI, KHONG tinh la 0 phat hien.
+tim() { # $1 = nhan nguon; tep du lieu da thu o $TMPK
+  grep -qF -f "$PAT" "$TMPK"; case $? in 0) a=$((a + 1)) ;; 1) ;; *) loi="$loi,phan-tich-$1" ;; esac; }
+if [ -n "$mau_loi" ] || [ "$np" -ne 4 ]; then v="LOI-mau${mau_loi}"; else
+  a=0; loi=""
+  for i in api giamsat; do
+    if ! docker image inspect minishop-$i >/dev/null 2>&1; then loi="$loi,thieu-image-$i"; continue; fi
+    k=$(docker run --rm -i -u 0 --network none --entrypoint sh minishop-$i -c \
+        'cat > /tmp/p; grep -rIlF -f /tmp/p / --exclude-dir=proc --exclude-dir=sys --exclude-dir=dev > /tmp/kq 2>/dev/null; rc=$?
+         echo "$(grep -vc "^/tmp/p$" /tmp/kq) $rc"' < "$PAT" 2>/dev/null); rcd=$?
+    set -- $k
+    if [ "$rcd" -ne 0 ]; then loi="$loi,he-tep-$i(docker-$rcd)"
+    else case "${2:-x}" in 0|1) a=$((a + $1)) ;; *) loi="$loi,he-tep-$i(grep-${2:-khong-chay})" ;; esac; fi
+    if docker image inspect minishop-$i > "$TMPK" 2>/dev/null; then tim inspect-$i; else loi="$loi,inspect-$i"; fi
+    if docker image history --no-trunc --format '{{.CreatedBy}}' minishop-$i > "$TMPK" 2>/dev/null && [ -s "$TMPK" ]; then
+      tim history-$i; else loi="$loi,history-$i"; fi
+  done
+  grep -rIlF -f "$PAT" . --exclude-dir=secrets --exclude-dir=out --exclude-dir=bang_chung --exclude="ketqua_*" > /dev/null 2>&1
+  case $? in 0) s=1 ;; 1) s=0 ;; *) s=""; loi="$loi,thu-muc-lab" ;; esac
+  if [ -n "$loi" ]; then v="LOI${loi}"; else v="$a/$s"; fi; fi
+rm -f "$TMPK"
 rm -f "$PAT"
-row 13.3.1 "0/0" "$v" "Gia tri bi mat that cua lab: trong image / ma nguon" "$np gia tri (CSDL, webhook, Redis, 1 dong khoa JWT); image api, giamsat (tep + cau hinh); thu muc lab. Khong gom: lich su Git, CI/CD; mat khau tai khoan mau la du lieu demo cong khai"
+row 13.3.1 "0/0" "$v" "Mau bi mat that cua lab: trong 2 image / trong ma nguon lab" "$np mau (mat khau CSDL, bi mat webhook, mat khau Redis, 1 dong cua khoa ky JWT). Image api, giamsat: he tep cuoi (root), cau hinh (inspect), lenh build (history). Thu muc lab TRU secrets/, pki/out/, bang_chung/, ketqua_* (noi bi mat duoc phep nam). KHONG kiem: tung layer, lich su Git, CI/CD, image web/db/cache"
+
+# Nghiep vu (khong gan ma ASVS): webhook CO CHU KY HOP LE nhung lap lai / sai thu tu. Tao don thu moi lan chay.
+DON=$(docker exec "$(C db)" psql -U minishop -d minishop -qtAc \
+      "INSERT INTO orders (customer_id, total, status, partner) VALUES (3, 1000, 'pending', 'giaohangnhanh') RETURNING id" 2>/dev/null | head -1)
+if [ -z "$DON" ]; then v=LOI-khong-tao-duoc-don-thu; else
+v=$(tools 'w() { c -o /tmp/b -w "%{http_code}" -X POST -H "Content-Type: application/json" -H "X-Signature: $(jwt_tool webhook "$1")" -d "$1" $U/api/payments/webhook; }
+B1="{\"order_id\":$DON,\"status\":\"paid\"}"; B2="{\"order_id\":$DON,\"status\":\"failed\"}"
+a=$(w "$B1"); b=$(w "$B1"); grep -q lap_lai /tmp/b && b="$b-lap"; d=$(w "$B2"); echo "$a,$b,$d"' -e DON="$DON"); fi
+row NV-whk "200,200-lap,409" "${v:-LOI}" "Webhook chu ky dung: paid / gui lai paid / failed den sau" "1 don thu cho thanh toan; chua kiem: so tien, ma giao dich, su kien den truoc khi tao don"
 
 printf '%s' "$KQ"
 echo "Tong ket: $N_KD KHONG DAT, $N_LOI LOI. 'DAT (tren mau)' khong co nghia dat toan bo yeu cau ASVS tuong ung."

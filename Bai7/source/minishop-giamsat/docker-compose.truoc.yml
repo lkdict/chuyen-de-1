@@ -1,5 +1,6 @@
-# MiniShop - ban gia co cua Bai 6, NGUYEN VEN (giu de do "truoc" trong Bai 7):
-#  - API khong ghi su kien an ninh (GIAM_SAT=off), khong thu hoi duoc token;
+# MiniShop - ban MO PHONG cau hinh truoc khi bo sung giam sat (de do "truoc" trong Bai 7):
+#  - cau hinh trien khai, Nginx nhu Bai 6; API la MA BAI 7 voi GIAM_SAT=off (khong phai image Bai 6):
+#    khong ghi su kien an ninh, khong thu hoi duoc token; van co chuc nang quan tri doi trang thai don;
 #  - Nginx ghi nhat ky truy cap mac dinh ra stdout, khong co request_id;
 #  - khong co dich vu giam sat.
 # CHI chay trong may ao lab.
@@ -135,7 +136,7 @@ secrets:
   jwt_private.pem:         {file: ./pki/out/jwt/jwt_private.pem}
 
 volumes:
-  dbdata: {}
+  dbdata: {name: minishop_b7_dbdata}      # rieng cua Bai 7: khong dung lai CSDL cua Bai 6 (bi mat khac)
 
 networks:
   edge: {}

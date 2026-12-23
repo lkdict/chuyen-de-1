@@ -158,10 +158,10 @@ secrets:
   jwt_private.pem:         {file: ./pki/out/jwt/jwt_private.pem}
 
 volumes:
-  dbdata: {}
-  nhatky_api: {}
-  nhatky_web: {}
-  giamsat_dl: {}
+  dbdata: {name: minishop_b7_dbdata}
+  nhatky_api: {name: minishop_b7_nhatky_api}
+  nhatky_web: {name: minishop_b7_nhatky_web}
+  giamsat_dl: {name: minishop_b7_giamsat_dl}
 
 networks:
   edge: {}

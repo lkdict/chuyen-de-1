@@ -19,7 +19,7 @@ Trạng thái: `DAT` / `KHONG DAT` / `LOI` (không kết luận) / `BO QUA`. Mã
 | K4 | Chèn nhật ký (2 đầu vào mẫu): dòng hỏng / sự kiện giả | | |
 | K5 | 6 lần sai vào tài khoản giả → R1 đúng tài khoản | | |
 | K6 | 6 yêu cầu đơn không được phép → R3 cho người dùng 1 | | |
-| K7 | Quản trị viên đổi đơn: có vết trước/sau | | |
+| K7 | Đơn thử: quản trị hủy (200), giao đơn đã hủy (409); có vết ai/đơn/trước/sau | | |
 | K8 | Luồng K10: 0 cảnh báo (sau khi xử lý xong) / healthy | | |
 | K9 | Chuỗi khớp NEO / bản lưu còn sự kiện K1 | | |
 | K10 | Kiểm thử khói chức năng 5/5 | | |
@@ -80,7 +80,8 @@ Một báo động nhầm hoặc bỏ sót có thể xảy ra với bộ quy t�
 
 Đối tượng kiểm định (thời điểm, commit hoặc "bản nguồn cục bộ", mã image – lấy từ `ketqua_kiemdinh.txt`): ....................
 
-Trạng thái: Đạt / Đạt một phần / Không đạt / Chưa đủ bằng chứng / Chưa kiểm tra / Không áp dụng.
+Trạng thái: Đạt trên mẫu / Đáp ứng theo rà soát thiết kế / Đạt một phần / Không đạt / Chưa đủ bằng chứng / Chưa kiểm tra / Không áp dụng.
+`DAT (tren mau)` của script không có nghĩa đạt toàn bộ yêu cầu ASVS; `LOI` không phải "không phát hiện".
 Loại bằng chứng: trực tiếp (bản hiện tại) / hồi quy / kế thừa / lịch sử.
 
 | Mã | Yêu cầu (diễn giải) | Bằng chứng, loại | Phạm vi đã thử | Trạng thái | Rủi ro còn lại |
@@ -91,5 +92,6 @@ Loại bằng chứng: trực tiếp (bản hiện tại) / hồi quy / kế th�
 | 16.4.2 | | | | | |
 | 16.4.3 | | | | | |
 | (tự chọn ngoài V16) | | | | | |
+| NV-whk (nghiệp vụ, không phải ASVS) | Webhook gửi lại / sai thứ tự | | | | |
 
 Cập nhật T7 (Bài 1): trạng thái, điều kiện có hiệu lực, phần còn lại: ....................

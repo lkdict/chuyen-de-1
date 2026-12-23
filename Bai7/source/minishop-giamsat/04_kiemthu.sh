@@ -196,23 +196,27 @@ print(f"{hong}/{gia}" + ("" if co else "/khong-ghi"))')
 fi
 row K4 "0/0" "$v4" "Chen nhat ky (2 dau vao mau): dong hong / su kien gia"
 
-# K7 - thao tac quan tri doi trang thai don duoc ghi vet (T7 cua Bai 1)
+# K7 - thao tac quan tri doi trang thai don duoc ghi vet (T7 cua Bai 1); buoc chuyen sai bi tu choi.
+# Moi lan chay tao mot don THU (cua khach c@, cho thanh toan) de chay lai duoc ma khong dung don mau 1-4.
 na=$(so_dong api $TEP_API)
+DON=$(docker exec "$(C db)" psql -U minishop -d minishop -qtAc \
+      "INSERT INTO orders (customer_id, total, status, partner) VALUES (3, 1000, 'pending', 'giaohangnhanh') RETURNING id" 2>/dev/null | head -1)
+if [ -z "$DON" ]; then v7="LOI-khong-tao-duoc-don-thu"; else
 o=$(tools '
 T=$(tok admin@example.test QuanTri-2026)
-c -o /dev/null -w "%{http_code} " -X PATCH -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d "{\"status\":\"shipped\"}" $U/api/admin/orders/4
-c -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d "{\"status\":\"pending\"}" $U/api/admin/orders/4')
+c -o /dev/null -w "%{http_code} " -X PATCH -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d "{\"status\":\"cancelled\"}" $U/api/admin/orders/$DON
+c -o /dev/null -w "%{http_code}" -X PATCH -H "Authorization: Bearer $T" -H "Content-Type: application/json" -d "{\"status\":\"shipped\"}" $U/api/admin/orders/$DON' -e DON="$DON")
 sleep 1
-if [ "$o" != "200 200" ]; then v7="LOI-http:${o:-khong}"; else
-v7=$(EVA="$(tu_dong api $TEP_API "$na")" py '
+if [ "$o" != "200 409" ]; then v7="LOI-http:${o:-khong}"; else
+v7=$(DON=$DON EVA="$(tu_dong api $TEP_API "$na")" py '
 import json, os
 for d in os.environ["EVA"].splitlines():
     e = json.loads(d)
-    if e.get("hanh_dong") == "doi_trang_thai_don" and e.get("tai_nguyen") == "order:4":
-        print("co-vet" if (e.get("nguoi_dung"), e.get("truoc"), e.get("sau")) == ("4", "pending", "shipped") else "vet-thieu"); break
+    if e.get("hanh_dong") == "doi_trang_thai_don" and e.get("tai_nguyen") == "order:" + os.environ["DON"]:
+        print("co-vet" if (e.get("nguoi_dung"), e.get("truoc"), e.get("sau")) == ("4", "pending", "cancelled") else "vet-thieu"); break
 else: print("khong-vet")')
-fi
-row K7 "co-vet" "$v7" "Quan tri doi don 4: ai / doi tuong / truoc / sau"
+fi; fi
+row K7 "co-vet" "$v7" "Quan tri huy don thu (200) roi giao don da huy (409): vet ai/doi tuong/truoc/sau"
 
 # K5 - R1: 6 lan sai vao MOT tai khoan gia moi tao (nhom moi -> khong bi giam lap cua lan chay truoc)
 lam_sach; cb=$(so_canh_bao); EM5="k5-$RANDOM$RANDOM@example.test"

@@ -1,6 +1,5 @@
 {
-  "_comment": "Cau hinh app mobile MiniShop, dong goi kem file APK. Gia tri minh hoa cho lab.",
-  "api_base_url": "http://minishop.lab/api",
-  "partner_api_key": "demo-partner-key-2026",
+  "_comment": "Cau hinh app mobile MiniShop tu Bai 3 (gia tri minh hoa, khong phai cau hinh that). App goi API qua HTTPS bang ten api.minishop.lab (co trong SAN cua chung thu may chu). Khoa API doi tac cua Bai 1-2 DA BI GO khoi app: khoa do khong bao gio thuoc ve app mobile, coi nhu da lo va phai doi; doi tac xac thuc bang chung thu client (mTLS).",
+  "api_base_url": "https://api.minishop.lab/api",
   "payment_public_key": "demo_pay_pk_0000000000000000"
 }

@@ -24,12 +24,26 @@ from nhatky import BAT as GIAM_SAT, bam_tai_khoan, su_kien
 
 app = Flask(__name__)
 LOCKOUT = os.environ.get("LOGIN_LOCKOUT", "on") == "on"
-MAX_FAIL, WINDOW = 5, 900          # 5 lan sai trong 15 phut -> tam khoa 15 phut
+MAX_FAIL, WINDOW = 5, 900          # cua so CO DINH 15 phut tu lan sai dau; du 5 lan -> chan toi het cua so (<= 15 phut)
 EDITABLE = {"full_name", "phone", "address"}          # [API3] danh sach truong duoc phep sua
 PROFILE = "id, full_name, phone, address, email, role"  # [API3] danh sach truong duoc tra ve
-TRANG_THAI = {"pending", "paid", "shipped", "cancelled"}
+TRANG_THAI = {"pending", "paid", "failed", "shipped", "cancelled"}
+# May trang thai don. DON GIAN HOA CUA LAB: mot truong status gop trang thai thanh toan (paid/failed) va
+# trang thai xu ly don (shipped/cancelled); he thong that nen tach payment_status va order_status.
+# Moi ben chi duoc cac buoc chuyen cua minh - kiem tra BUOC CHUYEN, khong chi kiem gia tri co trong danh sach.
+CHUYEN_WEBHOOK = {("pending", "paid"), ("pending", "failed")}            # cong thanh toan
+CHUYEN_QUAN_TRI = {("paid", "shipped"), ("paid", "cancelled"),           # quan tri vien: giao van, huy
+                   ("pending", "cancelled"), ("failed", "cancelled")}
 
-if GIAM_SAT:   # tao bang trang thai phien neu chua co (CSDL cu cua Bai 6 van dung duoc)
+
+def doi_trang_thai(order_id, cu, moi):
+    """Compare-and-set: chi ghi neu don VAN o trang thai 'cu' (hai thao tac dong thoi khong ghi de nhau).
+    Gioi han: su kien nhat ky ghi SAU khi CSDL da cap nhat, ngoai giao dich - neu ghi nhat ky loi thi thay doi
+    van con ma khong co vet (xem muc gioi han cua nhat ky kiem toan trong Bai 7)."""
+    return bool(query("UPDATE orders SET status = %s WHERE id = %s AND status = %s RETURNING id",
+                      (moi, order_id, cu)))
+
+if GIAM_SAT:   # tao bang trang thai phien neu chua co (CSDL tao tu init.sql cu van dung duoc)
     for _ in range(5):       # nhieu worker cung tao bang -> co the va cham, thu lai
         try:
             query("CREATE TABLE IF NOT EXISTS phien_an_ninh (customer_id INTEGER PRIMARY KEY REFERENCES "
@@ -165,9 +179,17 @@ def yeu_cau_admin():
 @app.get("/api/admin/orders")
 def admin_orders():
     c = yeu_cau_admin()
-    su_kien("authz_admin", "WARN", nguoi_dung=c["sub"], hanh_dong="xem_danh_sach_don", ket_qua=200)
-    return jsonify(query("SELECT o.id, c.full_name, c.phone, o.total, o.status, o.partner "
-                         "FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id"))
+    # Ghi vet SAU khi truy van xong: ket_qua=200 chi khi du lieu DA lay duoc (kem so ban ghi tra ve);
+    # loi CSDL sau buoc phan quyen ghi ket_qua=503, khong bao "thanh cong" cho thao tac chua hoan tat.
+    try:
+        rows = query("SELECT o.id, c.full_name, c.phone, o.total, o.status, o.partner "
+                     "FROM orders o JOIN customers c ON c.id = o.customer_id ORDER BY o.id")
+    except Exception:
+        su_kien("authz_admin", "WARN", nguoi_dung=c["sub"], hanh_dong="xem_danh_sach_don",
+                ly_do="loi_csdl_sau_phan_quyen", ket_qua=503)
+        abort(503)
+    su_kien("authz_admin", "WARN", nguoi_dung=c["sub"], hanh_dong="xem_danh_sach_don", so_ban_ghi=len(rows), ket_qua=200)
+    return jsonify(rows)
 
 
 @app.patch("/api/admin/orders/<int:order_id>")
@@ -180,10 +202,14 @@ def admin_update_order(order_id):
     cu = query("SELECT status FROM orders WHERE id = %s", (order_id,))
     if not cu:
         abort(404)
-    query("UPDATE orders SET status = %s WHERE id = %s", (moi, order_id))
+    cu = cu[0]["status"]
+    if (cu, moi) not in CHUYEN_QUAN_TRI or not doi_trang_thai(order_id, cu, moi):
+        su_kien("input_validation_fail", "WARN", nguoi_dung=c["sub"], truong="status", tai_nguyen=f"order:{order_id}",
+                truoc=cu, sau=moi, ly_do="chuyen_trang_thai_khong_hop_le", ket_qua=409)
+        return jsonify(error="invalid_transition", status=cu), 409
     # T7 (Bai 1): ai doi, doi cai gi, tu gia tri nao sang gia tri nao.
     su_kien("authz_admin", "WARN", nguoi_dung=c["sub"], hanh_dong="doi_trang_thai_don",
-            tai_nguyen=f"order:{order_id}", truoc=cu[0]["status"], sau=moi, ket_qua=200)
+            tai_nguyen=f"order:{order_id}", truoc=cu, sau=moi, ket_qua=200)
     return {"ok": True}
 
 
@@ -246,10 +272,30 @@ def payment_webhook():
         # Su kien rieng cua MiniShop (khong co trong OWASP Logging Vocabulary).
         su_kien("webhook_signature_fail", "WARN", ly_do=ly_do, ket_qua=401)
         abort(401)
+    # Chu ky hop le moi chi chung minh: cong thanh toan gui, noi dung khong bi sua, gui trong 5 phut.
+    # KHONG chung minh su kien hop ly ve nghiep vu -> kiem tra them buoc chuyen trang thai.
     body = request.get_json(force=True)
-    if body.get("status") not in {"paid", "failed"}:
+    moi = body.get("status")
+    try:
+        oid = int(body.get("order_id"))
+    except (TypeError, ValueError):
         abort(400)
-    query("UPDATE orders SET status = %s WHERE id = %s", (body["status"], int(body["order_id"])))
-    su_kien("payment_status_change", "INFO", tai_nguyen=f"order:{int(body['order_id'])}",
-            sau=body["status"], ket_qua=200)
+    if moi not in {"paid", "failed"}:
+        abort(400)
+    cu = query("SELECT status FROM orders WHERE id = %s", (oid,))
+    if not cu:
+        su_kien("payment_state_conflict", "WARN", tai_nguyen=f"order:{oid}", ly_do="khong_co_don", ket_qua=404)
+        abort(404)
+    cu = cu[0]["status"]
+    if cu == moi:
+        # Cong gui lai cung ket qua (thu lai khi mat phan hoi): khong doi gi, tra 200 de cong ngung gui lai.
+        # Gioi han: chong lap theo TRANG THAI, khong theo ma su kien/giao dich, khong doi chieu so tien.
+        su_kien("payment_webhook_duplicate", "INFO", tai_nguyen=f"order:{oid}", sau=moi, ket_qua=200)
+        return {"ok": True, "lap_lai": True}
+    if (cu, moi) not in CHUYEN_WEBHOOK or not doi_trang_thai(oid, cu, moi):
+        # Vd "failed" den sau "paid" (sai thu tu), hoac don da giao/huy.
+        su_kien("payment_state_conflict", "WARN", tai_nguyen=f"order:{oid}", truoc=cu, sau=moi,
+                ly_do="chuyen_trang_thai_khong_hop_le", ket_qua=409)
+        return jsonify(error="invalid_transition"), 409
+    su_kien("payment_status_change", "INFO", tai_nguyen=f"order:{oid}", truoc=cu, sau=moi, ket_qua=200)
     return {"ok": True}

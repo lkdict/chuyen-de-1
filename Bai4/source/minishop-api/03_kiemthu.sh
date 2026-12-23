@@ -28,7 +28,7 @@ has=$(c -H "Authorization: Bearer $TA" $U/api/me | jq -r "has(\"password_hash\")
 row K5 "false" "$has" "[API3] /api/me khong tra password_hash"
 row K6 "403" "$(code -H "Authorization: Bearer $TA" $U/api/admin/orders)" "[API5] Khach hang khong goi duoc API quan tri"
 
-own=$(c --cert $CL/giaohangnhanh.pem --key $CL/giaohangnhanh.key -H "X-Api-Key: demo-partner-key-2026" \
+own=$(c --cert $CL/giaohangnhanh.pem --key $CL/giaohangnhanh.key \
       $U/api/partner/shipments | jq -r "if length>0 and all(.partner==\"giaohangnhanh\") then \"chi-cua-minh\" else \"lan-sang\" end")
 row K7 "chi-cua-minh" "$own" "[API1] Doi tac chi thay don cua minh"
 
@@ -41,5 +41,13 @@ f1=$(code -H "Authorization: Bearer $TA" $U/api/orders/1)
 f2=$(code -X POST -H "Content-Type: application/json" -H "X-Signature: $(jwt_tool webhook "$B")" -d "$B" $U/api/payments/webhook)
 f3=$(code -H "Authorization: Bearer $TAD" $U/api/admin/orders)
 row K10 "200/200/200" "$f1/$f2/$f3" "Chuc nang: don cua minh, webhook hop le, admin"
-' | tee "$OUT"
+' | tee "$OUT" || RC_CHAY=$?
 echo "Da ghi ket qua vao $OUT"
+# Ma thoat thong nhat ca hoc phan: 0 = moi phep thu bat buoc DAT; 1 = co KHONG DAT;
+# 2 = loi moi truong / thieu dong ket qua (khong ket luan). In ra man hinh thoi chua du de tich hop CI.
+SO_K=10; n=$(grep -cE '^K[0-9]+ ' "$OUT" || true); kd=$(grep -cE 'KHONG DAT$' "$OUT" || true)
+if [ "${RC_CHAY:-0}" -ne 0 ] || [ "$n" -lt "$SO_K" ]; then
+  echo "LOI: chi thu duoc $n/$SO_K dong ket qua (ma loi khi chay: ${RC_CHAY:-0}) - khong ket luan. Ma thoat 2."; exit 2; fi
+echo "Tong ket: $kd KHONG DAT / $n phep thu."
+[ "$kd" -gt 0 ] && exit 1
+exit 0

@@ -6,7 +6,7 @@ Thêm so với Bài 4:
 
 - `waf`: ModSecurity v3 + OWASP CRS v4 (image `owasp/modsecurity-crs:nginx-alpine`, ghim digest), đứng giữa Nginx và API.
 - `web/nginx.conf`: giới hạn tần suất theo IP (`limit_req`), số kết nối (`limit_conn`), trả 429.
-- `api/app.py`: tìm kiếm sản phẩm (`?q=`), tạm khóa tài khoản sau 5 lần đăng nhập sai trong 15 phút.
+- `api/app.py`: tìm kiếm sản phẩm (`?q=`), tạm khóa tài khoản khi đủ 5 lần đăng nhập sai trong cửa sổ cố định 15 phút tính từ lần sai đầu tiên (khóa kéo dài tới hết cửa sổ, không đủ 15 phút từ lần sai thứ 5).
 - `web/nginx-bai4.conf` + `LOGIN_LOCKOUT=off`: dựng lại bản Bài 4 để đo "trước".
 
 ## Các bước

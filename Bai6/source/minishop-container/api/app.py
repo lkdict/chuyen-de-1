@@ -14,7 +14,7 @@ from common import (AUDIENCE, ISSUER, PUBLIC_KEY, WEBHOOK_SECRET, cache, issue_t
 
 app = Flask(__name__)
 LOCKOUT = os.environ.get("LOGIN_LOCKOUT", "on") == "on"
-MAX_FAIL, WINDOW = 5, 900          # 5 lan sai trong 15 phut -> tam khoa 15 phut
+MAX_FAIL, WINDOW = 5, 900          # cua so CO DINH 15 phut tu lan sai dau; du 5 lan -> chan toi het cua so (<= 15 phut)
 EDITABLE = {"full_name", "phone", "address"}          # [API3] danh sach truong duoc phep sua
 PROFILE = "id, full_name, phone, address, email, role"  # [API3] danh sach truong duoc tra ve
 

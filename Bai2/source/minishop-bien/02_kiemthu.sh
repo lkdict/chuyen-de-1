@@ -35,5 +35,13 @@ row K9 "1" "$xcto" "Co header X-Content-Type-Options"
 r=$(timeout 3 redis-cli -h vm ping 2>&1 | head -1)
 case "$r" in PONG) rv=mo ;; *) rv=dong ;; esac
 row K10 "dong" "$rv" "Redis khong truy cap duoc tu ngoai"
-' | tee "$OUT"
+' | tee "$OUT" || RC_CHAY=$?
 echo "Da ghi ket qua vao $OUT"
+# Ma thoat thong nhat ca hoc phan: 0 = moi phep thu bat buoc DAT; 1 = co KHONG DAT;
+# 2 = loi moi truong / thieu dong ket qua (khong ket luan). In ra man hinh thoi chua du de tich hop CI.
+SO_K=10; n=$(grep -cE '^K[0-9]+ ' "$OUT" || true); kd=$(grep -cE 'KHONG DAT$' "$OUT" || true)
+if [ "${RC_CHAY:-0}" -ne 0 ] || [ "$n" -lt "$SO_K" ]; then
+  echo "LOI: chi thu duoc $n/$SO_K dong ket qua (ma loi khi chay: ${RC_CHAY:-0}) - khong ket luan. Ma thoat 2."; exit 2; fi
+echo "Tong ket: $kd KHONG DAT / $n phep thu."
+[ "$kd" -gt 0 ] && exit 1
+exit 0

@@ -12,7 +12,7 @@
 #   bash 05_tan_cong.sh dung-lai-token   dung lai token da lay trom (sau khi thu hoi -> 401, R5)
 # Dieu kien giua cac kich ban (trang thai gioi han / giam lap cua lan truoc con hieu luc):
 #   - co dang nhap (do-mat-khau, nhoi, do-don, leo-quyen, token-bi-lo): Nginx cho 10 lan dang nhap/phut/IP
-#     (Bai 5) -> cho >= 1 phut; API khoa tai khoan 15 phut sau 5 lan sai (do-mat-khau khoa b@).
+#     (Bai 5) -> cho >= 1 phut; API khoa tai khoan toi het cua so 15 phut (tinh tu lan sai dau) sau 5 lan sai (do-mat-khau khoa b@).
 #   - cung quy tac, cung doi tuong: canh bao bi giam lap trong chan_lap_giay (R1-R3, R7: 60 s; R4, R6: 300 s).
 #     R5 nhom theo token nen moi token bi lo cho mot canh bao rieng.
 set -euo pipefail
